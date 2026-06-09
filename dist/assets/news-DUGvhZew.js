@@ -1,0 +1,1 @@
+import{a as t}from"./index-BYJCO6tI.js";const r={getAllNews:()=>t.get("/news"),getNewsById:e=>t.get(`/news/${e}`),addNews:e=>t.post("/news",e),updateNews:(e,s)=>t.put(`/news/${e}`,s),deleteNews:e=>t.delete(`/news/${e}`)};export{r as n};

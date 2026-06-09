@@ -1,0 +1,712 @@
+<template>
+  <div class="homestay-admin">
+    <div class="container">
+      <div class="page-header">
+        <h2>民宿管理</h2>
+        <div class="header-actions">
+          <div class="search-bar">
+            <input v-model="searchKeyword" type="text" placeholder="搜索民宿名称、地址..." />
+          </div>
+          <button class="btn btn-primary" @click="openAddDialog">新增民宿</button>
+        </div>
+      </div>
+
+      <div v-if="loading" class="loading-state">
+        <div class="loading-spinner"></div>
+        <p>加载中...</p>
+      </div>
+
+      <div v-else-if="error" class="error-state">
+        <p>{{ error }}</p>
+        <button class="btn btn-primary" @click="loadHomestays">重新加载</button>
+      </div>
+
+      <div v-else class="table-container">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>序号</th>
+              <th>ID</th>
+              <th>名称</th>
+              <th>地址</th>
+              <th>价格</th>
+              <th>联系方式</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(homestay, index) in filteredHomestays" :key="homestay.id">
+              <td>{{ index + 1 }}</td>
+              <td>{{ homestay.id }}</td>
+              <td>{{ homestay.name }}</td>
+              <td>{{ homestay.address || '-' }}</td>
+              <td>{{ homestay.price || '-' }}</td>
+              <td>{{ homestay.contact || '-' }}</td>
+              <td>
+                <button class="btn btn-small btn-edit" @click="openEditDialog(homestay)">编辑</button>
+                <button class="btn btn-small btn-danger" @click="handleDelete(homestay.id)">删除</button>
+              </td>
+            </tr>
+            <tr v-if="filteredHomestays.length === 0">
+              <td colspan="7" class="empty-cell">{{ searchKeyword ? '没有找到匹配的民宿' : '暂无数据' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div v-if="dialogVisible" class="dialog-overlay" @click.self="closeDialog">
+      <div class="dialog">
+        <div class="dialog-header">
+          <h3>{{ dialogMode === 'add' ? '新增民宿' : '编辑民宿' }}</h3>
+          <button class="dialog-close" @click="closeDialog">&times;</button>
+        </div>
+        <div class="dialog-body">
+          <div class="form-group">
+            <label>民宿名称 <span class="required">*</span></label>
+            <input v-model="formData.name" type="text" placeholder="请输入民宿名称" />
+          </div>
+          <div class="form-group">
+            <label>详细地址 <span class="required">*</span></label>
+            <input v-model="formData.address" type="text" placeholder="请输入详细地址" />
+          </div>
+          <div class="form-group">
+            <label>价格</label>
+            <input v-model="formData.price" type="text" placeholder="请输入价格（如：¥180/晚）" />
+          </div>
+          <div class="form-group">
+            <label>联系方式</label>
+            <input v-model="formData.contact" type="text" placeholder="请输入联系方式" />
+          </div>
+          <div class="form-group">
+            <label>介绍</label>
+            <textarea v-model="formData.description" rows="4" placeholder="请输入民宿介绍"></textarea>
+          </div>
+          <div class="form-group">
+            <label>设施服务</label>
+            <input v-model="formData.facilities" type="text" placeholder="请输入设施服务" />
+          </div>
+          <div class="form-group">
+            <label>周边环境</label>
+            <input v-model="formData.environment" type="text" placeholder="请输入周边环境" />
+          </div>
+          <div class="form-group">
+            <label>入住建议</label>
+            <input v-model="formData.suggestion" type="text" placeholder="请输入入住建议" />
+          </div>
+          <div class="form-group">
+            <label>图片上传</label>
+            <div class="image-upload-area">
+              <div v-if="pendingImageUrl || formData.imageUrl" class="image-preview">
+                <img :src="pendingImageUrl || formData.imageUrl" alt="预览" />
+                <button class="remove-image" @click="removeImage" type="button">&times;</button>
+              </div>
+              <label class="upload-btn" :class="{ uploading: isUploading }">
+                <span v-if="isUploading">上传中...</span>
+                <span v-else>📷 选择图片</span>
+                <input type="file" accept="image/*" @change="handleImageUpload" :disabled="isUploading" style="display:none" />
+              </label>
+            </div>
+            <p class="upload-tip">支持 JPG、PNG 格式，最大 5MB</p>
+          </div>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-secondary" @click="closeDialog">取消</button>
+          <button class="btn btn-primary" @click="handleSubmit">确定</button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="confirmVisible" class="dialog-overlay" @click.self="closeConfirm">
+      <div class="dialog confirm-dialog">
+        <div class="dialog-header">
+          <h3>确认删除</h3>
+        </div>
+        <div class="dialog-body">
+          <p>确定要删除这个民宿吗？此操作不可恢复。</p>
+        </div>
+        <div class="dialog-footer">
+          <button class="btn btn-secondary" @click="closeConfirm">取消</button>
+          <button class="btn btn-danger" @click="confirmDelete">确认删除</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+import { homestayApi } from '@/api/homestay'
+
+const homestays = ref([])
+const loading = ref(false)
+const error = ref('')
+const dialogVisible = ref(false)
+const dialogMode = ref('add')
+const confirmVisible = ref(false)
+const deleteId = ref(null)
+const searchKeyword = ref('')
+const isUploading = ref(false)
+const pendingImageFile = ref(null)
+const pendingImageUrl = ref('')
+
+// 搜索过滤
+const filteredHomestays = computed(() => {
+  if (!searchKeyword.value) return homestays.value
+  const keyword = searchKeyword.value.toLowerCase()
+  return homestays.value.filter(h => 
+    h.name?.toLowerCase().includes(keyword) ||
+    h.address?.toLowerCase().includes(keyword)
+  )
+})
+
+const formData = ref({
+  name: '',
+  address: '',
+  price: '',
+  contact: '',
+  description: '',
+  facilities: '',
+  environment: '',
+  suggestion: '',
+  imageUrl: ''
+})
+
+const loadHomestays = async () => {
+  loading.value = true
+  error.value = ''
+
+  try {
+    const res = await homestayApi.getAllHomestays()
+    if (res.code === 200) {
+      homestays.value = res.data || []
+    } else {
+      error.value = res.message || '加载失败'
+    }
+  } catch (err) {
+    error.value = '网络错误，请检查后端服务'
+    console.error('Failed to load homestays:', err)
+  } finally {
+    loading.value = false
+  }
+}
+
+const openAddDialog = () => {
+  dialogMode.value = 'add'
+  formData.value = {
+    name: '',
+    address: '',
+    price: '',
+    contact: '',
+    description: '',
+    facilities: '',
+    environment: '',
+    suggestion: '',
+    imageUrl: ''
+  }
+  pendingImageFile.value = null
+  pendingImageUrl.value = ''
+  dialogVisible.value = true
+}
+
+const openEditDialog = (homestay) => {
+  dialogMode.value = 'edit'
+  formData.value = { ...homestay }
+  pendingImageFile.value = null
+  pendingImageUrl.value = homestay.imageUrl || ''
+  dialogVisible.value = true
+}
+
+const closeDialog = () => {
+  dialogVisible.value = false
+  pendingImageFile.value = null
+  pendingImageUrl.value = ''
+}
+
+const handleSubmit = async () => {
+  if (!formData.value.name) {
+    alert('请输入民宿名称')
+    return
+  }
+
+  // 如果有待上传的图片，先上传到OSS
+  if (pendingImageFile.value) {
+    isUploading.value = true
+    try {
+      const uploadFormData = new FormData()
+      uploadFormData.append('file', pendingImageFile.value)
+      
+      const response = await fetch('http://localhost:8080/api/upload/image', {
+        method: 'POST',
+        body: uploadFormData
+      })
+      
+      const result = await response.json()
+      if (result.code === 200 && result.data) {
+        formData.value.imageUrl = result.data
+      } else {
+        alert(result.message || '图片上传失败')
+        return
+      }
+    } catch (err) {
+      console.error('图片上传失败:', err)
+      alert('图片上传失败，请检查网络连接')
+      return
+    } finally {
+      isUploading.value = false
+    }
+  }
+
+  try {
+    let res
+    if (dialogMode.value === 'add') {
+      res = await homestayApi.addHomestay(formData.value)
+    } else {
+      res = await homestayApi.updateHomestay(formData.value.id, formData.value)
+    }
+
+    if (res.code === 200) {
+      alert(dialogMode.value === 'add' ? '新增成功' : '修改成功')
+      closeDialog()
+      loadHomestays()
+    } else {
+      alert(res.message || '操作失败')
+    }
+  } catch (err) {
+    alert('操作失败，请检查网络连接')
+    console.error('Submit failed:', err)
+  }
+}
+
+const handleDelete = (id) => {
+  deleteId.value = id
+  confirmVisible.value = true
+}
+
+const closeConfirm = () => {
+  confirmVisible.value = false
+  deleteId.value = null
+}
+
+const confirmDelete = async () => {
+  if (!deleteId.value) return
+
+  try {
+    const res = await homestayApi.deleteHomestay(deleteId.value)
+    if (res.code === 200) {
+      alert('删除成功')
+      closeConfirm()
+      loadHomestays()
+    } else {
+      alert(res.message || '删除失败')
+    }
+  } catch (err) {
+    alert('删除失败，请检查网络连接')
+    console.error('Delete failed:', err)
+  }
+}
+
+onMounted(() => {
+  loadHomestays()
+})
+
+// 图片上传 - 仅做本地预览，点击确定时才上传到OSS
+const handleImageUpload = (e) => {
+  const file = e.target.files[0]
+  if (!file) return
+  
+  if (file.size > 5 * 1024 * 1024) {
+    alert('图片大小不能超过5MB')
+    return
+  }
+  
+  if (!file.type.startsWith('image/')) {
+    alert('请选择图片文件')
+    return
+  }
+  
+  // 保存待上传的文件
+  pendingImageFile.value = file
+  
+  // 使用FileReader读取图片用于本地预览
+  const reader = new FileReader()
+  reader.onload = (event) => {
+    pendingImageUrl.value = event.target.result
+    formData.value.imageUrl = event.target.result
+  }
+  reader.readAsDataURL(file)
+  
+  e.target.value = ''
+}
+</script>
+
+<style scoped>
+.homestay-admin {
+  padding: 30px 0;
+}
+
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  gap: 15px;
+}
+
+.page-header h2 {
+  font-size: 1.5rem;
+  color: #333;
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.search-bar {
+  position: relative;
+}
+
+.search-bar input {
+  padding: 10px 16px 10px 40px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  width: 260px;
+  transition: all 0.3s;
+}
+
+.search-bar input:focus {
+  outline: none;
+  border-color: #2e7d32;
+  box-shadow: 0 0 0 2px rgba(46, 125, 50, 0.1);
+}
+
+.search-bar::before {
+  content: '🔍';
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 1rem;
+  pointer-events: none;
+}
+
+.loading-state,
+.error-state {
+  text-align: center;
+  padding: 60px;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.loading-spinner {
+  width: 40px;
+  height: 40px;
+  border: 4px solid #f3f3f3;
+  border-top: 4px solid #2e7d32;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 20px;
+}
+
+@keyframes spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.table-container {
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+  overflow-x: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.data-table th,
+.data-table td {
+  padding: 12px 15px;
+  text-align: left;
+  border-bottom: 1px solid #eee;
+}
+
+.data-table th {
+  background: #f8f9fa;
+  font-weight: 600;
+  color: #333;
+}
+
+.data-table tbody tr:hover {
+  background: #f8f9fa;
+}
+
+.empty-cell {
+  text-align: center;
+  color: #999;
+  padding: 40px !important;
+}
+
+.btn {
+  padding: 10px 20px;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: all 0.3s;
+}
+
+.btn-primary {
+  background: #2e7d32;
+  color: white;
+}
+
+.btn-primary:hover {
+  background: #1b5e20;
+}
+
+.btn-secondary {
+  background: #f5f5f5;
+  color: #333;
+  border: 1px solid #ddd;
+}
+
+.btn-secondary:hover {
+  background: #e0e0e0;
+}
+
+.btn-danger {
+  background: #d32f2f;
+  color: white;
+}
+
+.btn-danger:hover {
+  background: #b71c1c;
+}
+
+.btn-small {
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  margin-right: 8px;
+}
+
+.btn-edit {
+  background: #1976d2;
+  color: white;
+}
+
+.btn-edit:hover {
+  background: #1565c0;
+}
+
+.dialog-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0,0,0,0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+.dialog {
+  background: white;
+  border-radius: 8px;
+  width: 90%;
+  max-width: 600px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.dialog-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px;
+  border-bottom: 1px solid #eee;
+}
+
+.dialog-header h3 {
+  font-size: 1.2rem;
+  color: #333;
+}
+
+.dialog-close {
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  cursor: pointer;
+  color: #999;
+}
+
+.dialog-close:hover {
+  color: #333;
+}
+
+.dialog-body {
+  padding: 20px;
+}
+
+.dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 20px;
+  border-top: 1px solid #eee;
+}
+
+.form-group {
+  margin-bottom: 15px;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 500;
+  color: #333;
+}
+
+.form-group .required {
+  color: #d32f2f;
+}
+
+.form-group input,
+.form-group textarea {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font-size: 0.9rem;
+  box-sizing: border-box;
+}
+
+.form-group input:focus,
+.form-group textarea:focus {
+  outline: none;
+  border-color: #2e7d32;
+}
+
+.form-group textarea {
+  resize: vertical;
+}
+
+.image-upload-area {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.image-preview {
+  position: relative;
+  width: 120px;
+  height: 120px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #ddd;
+}
+
+.image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.remove-image {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: white;
+  border: none;
+  cursor: pointer;
+  font-size: 1.2rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.remove-image:hover {
+  background: rgba(0, 0, 0, 0.8);
+}
+
+.upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 20px;
+  background: #2e7d32;
+  color: white;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  transition: all 0.3s;
+}
+
+.upload-btn:hover {
+  background: #1b5e20;
+}
+
+.upload-btn.uploading {
+  background: #999;
+  cursor: not-allowed;
+}
+
+.upload-tip {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  color: #999;
+}
+
+.confirm-dialog {
+  max-width: 400px;
+}
+
+.confirm-dialog .dialog-body {
+  text-align: center;
+  padding: 30px 20px;
+}
+
+.confirm-dialog .dialog-body p {
+  color: #666;
+  font-size: 1rem;
+}
+
+@media (max-width: 768px) {
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 15px;
+  }
+
+  .data-table {
+    font-size: 0.85rem;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 8px 10px;
+  }
+}
+</style>

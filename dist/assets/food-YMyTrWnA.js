@@ -1,0 +1,1 @@
+import{a as d}from"./index-BYJCO6tI.js";const r={getAllFoods:()=>d.get("/foods"),getFoodById:o=>d.get(`/foods/${o}`),addFood:o=>d.post("/foods",o),updateFood:(o,e)=>d.put(`/foods/${o}`,e),deleteFood:o=>d.delete(`/foods/${o}`)};export{r as f};

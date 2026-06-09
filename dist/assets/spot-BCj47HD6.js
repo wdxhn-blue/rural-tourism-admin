@@ -1,0 +1,1 @@
+import{a as p}from"./index-BYJCO6tI.js";const o={getAllSpots:()=>p.get("/spots"),getSpotById:t=>p.get(`/spots/${t}`),addSpot:t=>p.post("/spots",t),updateSpot:(t,e)=>p.put(`/spots/${t}`,e),deleteSpot:t=>p.delete(`/spots/${t}`)};export{o as s};

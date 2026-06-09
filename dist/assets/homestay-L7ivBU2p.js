@@ -1,0 +1,1 @@
+import{a as t}from"./index-BYJCO6tI.js";const o={getAllHomestays:()=>t.get("/homestays"),getHomestayById:e=>t.get(`/homestays/${e}`),addHomestay:e=>t.post("/homestays",e),updateHomestay:(e,s)=>t.put(`/homestays/${e}`,s),deleteHomestay:e=>t.delete(`/homestays/${e}`)};export{o as h};

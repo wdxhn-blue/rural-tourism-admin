@@ -1,0 +1,1 @@
+import{a as e}from"./index-BYJCO6tI.js";const l={getAllCultures:()=>e.get("/cultures"),getCultureById:u=>e.get(`/cultures/${u}`),addCulture:u=>e.post("/cultures",u),updateCulture:(u,t)=>e.put(`/cultures/${u}`,t),deleteCulture:u=>e.delete(`/cultures/${u}`)};export{l as c};
